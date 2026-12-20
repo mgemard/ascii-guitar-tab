@@ -10,9 +10,9 @@
         "--extensionDevelopmentPath=${workspaceFolder}"
       ],
       "outFiles": [
-        "${workspaceFolder}/out/**/*.js"
+        "${workspaceFolder}/dist/**/*.js"
       ],
-      "preLaunchTask": "npm: compile",
+      "preLaunchTask": "bun: compile",
       "skipFiles": ["<node_internals>/**"],
       "showAsyncStacks": true
     },
@@ -22,15 +22,15 @@
       "request": "launch",
       "runtimeExecutable": "${execPath}",
       "args": [
-        "${workspaceFolder}/test-workspace",   // optional: a folder VS Code opens for tests
+        "--user-data-dir=/tmp/vscodium-test-profile",
         "--disable-extensions",
         "--extensionDevelopmentPath=${workspaceFolder}",
-        "--extensionTestsPath=${workspaceFolder}/out/test/runTest.js"  // point to the compiled entry point
+        "--extensionTestsPath=${workspaceFolder}/out/src/test/suite/index.js"
       ],
       "outFiles": [
-        "${workspaceFolder}/out/src/test/**/*.js"  // compiled test files
+        "${workspaceFolder}/out/src/test/**/*.js"
       ],
-      "preLaunchTask": "npm: compile-tests"
+      "preLaunchTask": "bun: compile-tests"
     }
   ]
 }

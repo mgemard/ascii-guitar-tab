@@ -61,18 +61,18 @@
     }
   },
   "scripts": {
-    "vscode:prepublish": "pnpm run package",
-    "compile": "pnpm run check-types && pnpm run lint && node esbuild.js",
-    "watch": "npm-run-all -p watch:*",
-    "watch:esbuild": "node esbuild.js --watch",
-    "watch:tsc": "tsc --noEmit --watch --project tsconfig.json",
-    "package": "pnpm run check-types && pnpm run lint && node esbuild.js --production",
-    "compile-tests": "tsc -p tsconfig.test.json",
-    "watch-tests": "tsc -p . -w --outDir out",
-    "pretest": "pnpm run compile-tests && pnpm run compile && pnpm run lint",
-    "check-types": "tsc --noEmit",
-    "lint": "eslint src",
-    "test": "vscode-test"
+    "vscode:prepublish": "bun run package",
+    "compile": "bun run check-types && bun run lint && bun esbuild.js",
+    "watch": "bunx npm-run-all -p watch:*",
+    "watch:esbuild": "bun esbuild.js --watch",
+    "watch:tsc": "bunx tsc --noEmit --watch --project tsconfig.json",
+    "package": "bun run check-types && bun run lint && bun esbuild.js --production",
+    "compile-tests": "bunx tsc -p tsconfig.test.json",
+    "watch-tests": "bunx tsc -p . -w --outDir out",
+    "pretest": "bun run compile-tests && bun run compile && bun run lint",
+    "check-types": "bunx tsc --noEmit",
+    "lint": "bunx eslint src",
+    "test": "bunx vscode-test"
   },
   "devDependencies": {
     "@types/glob": "^9.0.0",

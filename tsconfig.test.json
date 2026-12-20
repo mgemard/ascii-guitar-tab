@@ -4,7 +4,7 @@
     "outDir": "out",
     "rootDir": ".",
     "module": "CommonJS",
-    "moduleResolution": "node",
+    "moduleResolution": "node16",
     "lib": ["ES2022", "DOM"],
     "types": ["node", "mocha"]
   },
