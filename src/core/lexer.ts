@@ -3,120 +3,115 @@
 import { Token, TokenType } from "./token";
 
 export class Lexer {
-  private input: string;
-  private position = 0;
+  private lines: string[];
 
   constructor(input: string) {
-    this.input = input;
+    this.lines = input.split(/\r?\n/);
   }
 
   tokenize(): Token[] {
     const tokens: Token[] = [];
+    let inHeader = true;
 
-    while (!this.isAtEnd()) {
-      const char = this.peek();
-      const pos = this.position;
+    for (let lineIdx = 0; lineIdx < this.lines.length; lineIdx++) {
+      const line = this.lines[lineIdx];
+      const trimmed = line.trim();
 
-      if (this.isWhitespace(char)) {
-        this.advance();
-        tokens.push({ type: TokenType.Whitespace, value: char, position: pos });
+      if (trimmed.length === 0) {
+        tokens.push({ type: TokenType.NewLine, value: "\n", line: lineIdx, column: 0 });
         continue;
       }
 
-      if (char === "\n") {
-        this.advance();
-        tokens.push({ type: TokenType.NewLine, value: "\n", position: pos });
+      // Header ends at first [Section] or first staff line (e|)
+      if (inHeader) {
+        if (/^\[.+\]$/.test(trimmed) || /^[eBGDAE]\|/.test(line)) {
+          inHeader = false;
+        } else if (line.includes(":")) {
+          const colonIdx = line.indexOf(":");
+          const key = line.slice(0, colonIdx).trim();
+          const val = line.slice(colonIdx + 1).trim();
+          tokens.push({ type: TokenType.HeaderKey, value: key, line: lineIdx, column: 0 });
+          tokens.push({ type: TokenType.HeaderValue, value: val, line: lineIdx, column: colonIdx + 1 });
+          tokens.push({ type: TokenType.NewLine, value: "\n", line: lineIdx, column: line.length });
+          continue;
+        }
+      }
+
+      // Section Header: [Intro]
+      if (/^\[.+\]$/.test(trimmed)) {
+        tokens.push({
+          type: TokenType.SectionHeader,
+          value: trimmed.slice(1, -1).trim(),
+          line: lineIdx,
+          column: line.indexOf("[")
+        });
+        tokens.push({ type: TokenType.NewLine, value: "\n", line: lineIdx, column: line.length });
         continue;
       }
 
-      if (this.isDigit(char)) {
-        tokens.push(this.readNumber());
+      // Staff line: e|...
+      if (/^[eBGDAE]\|/.test(line)) {
+        this.tokenizeStaffLine(line, lineIdx, tokens);
+        tokens.push({ type: TokenType.NewLine, value: "\n", line: lineIdx, column: line.length });
         continue;
       }
 
-      if (this.isStringName(char)) {
-        this.advance();
-        tokens.push({ type: TokenType.StringName, value: char, position: pos });
+      // Strum row: contains only whitespace and ↑, ↓, D, U
+      if (/^[\s↑↓DU]+$/.test(line) && /[↑↓DU]/.test(line)) {
+        tokens.push({ type: TokenType.StrumLine, value: line, line: lineIdx, column: 0 });
+        tokens.push({ type: TokenType.NewLine, value: "\n", line: lineIdx, column: line.length });
         continue;
       }
 
-      const symbolToken = this.matchSymbol(char, pos);
-      if (symbolToken) {
-        this.advance();
-        tokens.push(symbolToken);
-        continue;
-      }
-
-      this.advance();
-      tokens.push({ type: TokenType.Unknown, value: char, position: pos });
+      // Otherwise, Chord / Annotation line above staff
+      tokens.push({ type: TokenType.ChordLine, value: line, line: lineIdx, column: 0 });
+      tokens.push({ type: TokenType.NewLine, value: "\n", line: lineIdx, column: line.length });
     }
 
-    tokens.push({ type: TokenType.EOF, value: "", position: this.position });
+    tokens.push({ type: TokenType.EOF, value: "", line: this.lines.length, column: 0 });
     return tokens;
   }
 
-  private readNumber(): Token {
-    const start = this.position;
-    let value = "";
+  private tokenizeStaffLine(line: string, lineIdx: number, tokens: Token[]) {
+    tokens.push({ type: TokenType.StringPrefix, value: line[0], line: lineIdx, column: 0 });
+    tokens.push({ type: TokenType.BarLine, value: "|", line: lineIdx, column: 1 });
 
-    while (!this.isAtEnd() && this.isDigit(this.peek())) {
-      value += this.peek();
-      this.advance();
-    }
+    let col = 2;
+    while (col < line.length) {
+      const char = line[col];
 
-    return {
-      type: TokenType.FretNumber,
-      value,
-      position: start
-    };
-  }
+      if (/[0-9]/.test(char)) {
+        const start = col;
+        let num = "";
+        while (col < line.length && /[0-9]/.test(line[col])) {
+          num += line[col];
+          col++;
+        }
+        tokens.push({ type: TokenType.FretNumber, value: num, line: lineIdx, column: start });
+        continue;
+      }
 
-  private matchSymbol(char: string, position: number): Token | null {
-    const grammar: Record<string, TokenType> = {
-      "h": TokenType.HammerOn,
-      "p": TokenType.PullOff,
-      "/": TokenType.SlideUp,
-      "\\": TokenType.SlideDown,
-      "b": TokenType.Bend,
-      "r": TokenType.Release,
-      "~": TokenType.Vibrato,
-      "x": TokenType.Mute,
-      "|": TokenType.BarLine,
-      "-": TokenType.Dash
-    };
-
-    if (grammar[char]) {
-      return {
-        type: grammar[char],
-        value: char,
-        position
+      const map: Record<string, TokenType> = {
+        "h": TokenType.HammerOn,
+        "p": TokenType.PullOff,
+        "/": TokenType.SlideUp,
+        "\\": TokenType.SlideDown,
+        "<": TokenType.HarmonicOpen,
+        ">": TokenType.HarmonicClose,
+        "X": TokenType.Slap,
+        "x": TokenType.MutedPluck,
+        "|": TokenType.BarLine,
+        "-": TokenType.Dash
       };
+
+      if (map[char]) {
+        tokens.push({ type: map[char], value: char, line: lineIdx, column: col });
+      } else if (char === " " || char === "\t") {
+        tokens.push({ type: TokenType.Whitespace, value: char, line: lineIdx, column: col });
+      } else {
+        tokens.push({ type: TokenType.Unknown, value: char, line: lineIdx, column: col });
+      }
+      col++;
     }
-
-    return null;
-  }
-
-  private peek(): string {
-    return this.input[this.position];
-  }
-
-  private advance() {
-    this.position++;
-  }
-
-  private isAtEnd(): boolean {
-    return this.position >= this.input.length;
-  }
-
-  private isDigit(char: string): boolean {
-    return /[0-9]/.test(char);
-  }
-
-  private isWhitespace(char: string): boolean {
-    return char === " " || char === "\t";
-  }
-
-  private isStringName(char: string): boolean {
-    return ["e", "B", "G", "D", "A", "E"].includes(char);
   }
 }

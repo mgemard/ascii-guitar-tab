@@ -1,5 +1,4 @@
 import * as vscode from 'vscode';
-import { parseAsciiTab } from './parser';
 import { getWebviewContent } from './renderer/webview';
 // import { getWebviewContent } from './webview/main';
 

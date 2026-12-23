@@ -12,6 +12,7 @@
       "outFiles": [
         "${workspaceFolder}/dist/**/*.js"
       ],
+      "outputCapture": "std",
       "preLaunchTask": "bun: compile",
       "skipFiles": ["<node_internals>/**"],
       "showAsyncStacks": true

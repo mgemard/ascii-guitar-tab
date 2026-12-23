@@ -1,16 +1,21 @@
 // core/token.ts
 
 export enum TokenType {
-  StringName = "StringName",     // e, B, G, D, A, E
-  FretNumber = "FretNumber",     // 0-24 (or more)
+  HeaderKey = "HeaderKey",
+  HeaderValue = "HeaderValue",
+  SectionHeader = "SectionHeader",
+  ChordLine = "ChordLine",
+  StrumLine = "StrumLine",
+  StringPrefix = "StringPrefix", // e|, B|, G|, D|, A|, E|
+  FretNumber = "FretNumber",     // 0-24
   HammerOn = "HammerOn",         // h
   PullOff = "PullOff",           // p
   SlideUp = "SlideUp",           // /
   SlideDown = "SlideDown",       // \
-  Bend = "Bend",                 // b
-  Release = "Release",           // r
-  Vibrato = "Vibrato",           // ~
-  Mute = "Mute",                 // x
+  HarmonicOpen = "HarmonicOpen", // <
+  HarmonicClose = "HarmonicClose", // >
+  Slap = "Slap",                 // X
+  MutedPluck = "MutedPluck",     // x (reserved)
   BarLine = "BarLine",           // |
   Dash = "Dash",                 // -
   Whitespace = "Whitespace",
@@ -20,7 +25,8 @@ export enum TokenType {
 }
 
 export interface Token {
-  type: TokenType
-  value: string
-  position: number
+  type: TokenType;
+  value: string;
+  line: number;
+  column: number; // 0-based character index on the line
 }
