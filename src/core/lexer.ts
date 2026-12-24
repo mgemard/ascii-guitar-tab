@@ -1,5 +1,3 @@
-// core/lexer.ts
-
 import { Token, TokenType } from "./token";
 
 export class Lexer {
@@ -92,14 +90,14 @@ export class Lexer {
       }
 
       const map: Record<string, TokenType> = {
-        "h": TokenType.HammerOn,
-        "p": TokenType.PullOff,
+        h: TokenType.HammerOn,
+        p: TokenType.PullOff,
         "/": TokenType.SlideUp,
         "\\": TokenType.SlideDown,
         "<": TokenType.HarmonicOpen,
         ">": TokenType.HarmonicClose,
-        "X": TokenType.Slap,
-        "x": TokenType.MutedPluck,
+        X: TokenType.Slap,
+        x: TokenType.MutedPluck,
         "|": TokenType.BarLine,
         "-": TokenType.Dash
       };

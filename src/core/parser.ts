@@ -11,6 +11,13 @@ import {
   StrumMarker
 } from "./ast";
 
+const ARTICULATION_TYPES = new Set<TokenType>([
+  TokenType.HammerOn,
+  TokenType.PullOff,
+  TokenType.SlideUp,
+  TokenType.SlideDown
+]);
+
 export class Parser {
   private tokens: Token[];
   private pos = 0;
@@ -160,112 +167,196 @@ export class Parser {
     const prefixToken = this.advance(); // StringPrefix ('e', 'B', etc.)
     const measures: TabMeasure[] = [];
 
-    // Consume opening '|'
     let measureStartCol = prefixToken.column + 1;
     if (this.peek().type === TokenType.BarLine) {
       measureStartCol = this.advance().column + 1;
     }
 
-    let currentEvents: TabEvent[] = [];
+    let measureTokens: Token[] = [];
     let measureIndex = 0;
+    let lastEndCol = measureStartCol;
 
     while (!this.isAtEnd() && this.peek().type !== TokenType.NewLine) {
       const token = this.peek();
 
       if (token.type === TokenType.BarLine) {
         const barToken = this.advance();
-        const width = barToken.column - measureStartCol;
-        if (width > 0) {
-          measures.push({
-            index: measureIndex++,
-            startColumn: measureStartCol,
-            width,
-            events: currentEvents
-          });
+        const measure = this.buildMeasure(
+          measureIndex++,
+          measureStartCol,
+          barToken.column,
+          measureTokens
+        );
+        if (measure) {
+          measures.push(measure);
         }
+
         measureStartCol = barToken.column + 1;
-        currentEvents = [];
+        lastEndCol = barToken.column + 1;
+        measureTokens = [];
         continue;
       }
 
-      const event = this.parseMeasureEvent(measureStartCol);
-      if (event) {
-        currentEvents.push(event);
-      } else {
-        this.advance();
+      lastEndCol = token.column + token.value.length;
+      measureTokens.push(this.advance());
+    }
+
+    // Flush final measure if line ends without a closing '|'
+    if (measureTokens.length > 0) {
+      const measure = this.buildMeasure(
+        measureIndex++,
+        measureStartCol,
+        lastEndCol,
+        measureTokens
+      );
+      if (measure) {
+        measures.push(measure);
       }
     }
 
     return { name: prefixToken.value, measures };
   }
 
-  private parseMeasureEvent(measureStartCol: number): TabEvent | null {
-    const token = this.peek();
+  private buildMeasure(
+    index: number,
+    rawStartCol: number,
+    barCol: number,
+    measureTokens: Token[]
+  ): TabMeasure | null {
+    if (barCol <= rawStartCol) return null;
 
-    // Natural Harmonic: <12> (anchored on first digit '1')
-    if (token.type === TokenType.HarmonicOpen) {
-      this.advance(); // '<'
-      if (this.peek().type === TokenType.FretNumber) {
-        const numToken = this.advance();
-        if (this.peek().type === TokenType.HarmonicClose) {
-          this.advance(); // '>'
-        }
-        return {
-          type: "Harmonic",
-          fret: parseInt(numToken.value, 10),
-          localColumn: numToken.column - measureStartCol
-        };
-      }
-      return null;
-    }
+    const first = measureTokens[0];
+    const last = measureTokens[measureTokens.length - 1];
 
-    // Finger slap: X
-    if (token.type === TokenType.Slap) {
-      this.advance();
-      return {
-        type: "Slap",
-        localColumn: token.column - measureStartCol
-      };
-    }
+    // Ignore only a single outer padding dash at each end; keep articulations/numbers.
+    const trimLeading = first?.type === TokenType.Dash ? 1 : 0;
+    const trimTrailing = last?.type === TokenType.Dash ? 1 : 0;
 
-    // Fretted Note + optional chained articulations (e.g., 3h5p3, 4/5\3)
-    if (token.type === TokenType.FretNumber) {
-      const startNum = this.advance();
-      const chain: ArticulationStep[] = [];
+    const startColumn = rawStartCol + trimLeading;
+    const endColumn = barCol - trimTrailing;
+    const width = endColumn - startColumn;
+    if (width <= 0) return null;
 
-      while (!this.isAtEnd()) {
-        const next = this.peek();
-        if (
-          next.type === TokenType.HammerOn ||
-          next.type === TokenType.PullOff ||
-          next.type === TokenType.SlideUp ||
-          next.type === TokenType.SlideDown
-        ) {
-          const op = this.advance();
-          if (this.peek().type === TokenType.FretNumber) {
-            const target = this.advance();
-            chain.push({
-              type: op.type as ArticulationStep["type"],
-              targetFret: parseInt(target.value, 10),
-              localColumn: target.column - measureStartCol
-            });
-          } else {
-            break;
+    const innerTokens = measureTokens.slice(
+      trimLeading,
+      measureTokens.length - trimTrailing
+    );
+
+    const events = this.parseMeasureEvents(innerTokens, startColumn);
+    return { index, startColumn, width, events };
+  }
+
+  private parseMeasureEvents(tokens: Token[], measureStartCol: number): TabEvent[] {
+    const events: TabEvent[] = [];
+    let i = 0;
+
+    while (i < tokens.length) {
+      const token = tokens[i];
+
+      // Natural Harmonic: <12> (anchored on first digit)
+      if (token.type === TokenType.HarmonicOpen) {
+        i++; // '<'
+        if (i < tokens.length && tokens[i].type === TokenType.FretNumber) {
+          const numToken = tokens[i++];
+          if (i < tokens.length && tokens[i].type === TokenType.HarmonicClose) {
+            i++; // '>'
           }
-        } else {
-          break;
+          events.push({
+            type: "Harmonic",
+            fret: parseInt(numToken.value, 10),
+            localColumn: numToken.column - measureStartCol
+          });
         }
+        continue;
       }
 
-      return {
-        type: "Note",
-        fret: parseInt(startNum.value, 10),
-        localColumn: startNum.column - measureStartCol,
-        chain
-      };
+      // Finger slap: X
+      if (token.type === TokenType.Slap) {
+        i++;
+        events.push({
+          type: "Slap",
+          localColumn: token.column - measureStartCol
+        });
+        continue;
+      }
+
+      // Leading articulation (e.g., h1, p3, /5, \3) from previous measure
+      if (ARTICULATION_TYPES.has(token.type)) {
+        const op = tokens[i++];
+        const chain: ArticulationStep[] = [];
+        let fret = 0;
+        let localColumn = op.column - measureStartCol;
+
+        if (i < tokens.length && tokens[i].type === TokenType.FretNumber) {
+          const target = tokens[i++];
+          fret = parseInt(target.value, 10);
+          localColumn = target.column - measureStartCol;
+          chain.push({
+            type: op.type as ArticulationStep["type"],
+            targetFret: fret,
+            localColumn
+          });
+        }
+
+        this.appendArticulationChain(tokens, measureStartCol, chain, () => i, (next) => {
+          i = next;
+        });
+
+        events.push({
+          type: "Note",
+          fret,
+          localColumn,
+          chain
+        });
+        continue;
+      }
+
+      // Fretted Note + optional chained articulations (e.g., 3h5p3, 4/5\3)
+      if (token.type === TokenType.FretNumber) {
+        const startNum = tokens[i++];
+        const chain: ArticulationStep[] = [];
+
+        this.appendArticulationChain(tokens, measureStartCol, chain, () => i, (next) => {
+          i = next;
+        });
+
+        events.push({
+          type: "Note",
+          fret: parseInt(startNum.value, 10),
+          localColumn: startNum.column - measureStartCol,
+          chain
+        });
+        continue;
+      }
+
+      i++;
     }
 
-    return null;
+    return events;
+  }
+
+  private appendArticulationChain(
+    tokens: Token[],
+    measureStartCol: number,
+    chain: ArticulationStep[],
+    getIndex: () => number,
+    setIndex: (next: number) => void
+  ) {
+    let i = getIndex();
+    while (i < tokens.length && ARTICULATION_TYPES.has(tokens[i].type)) {
+      const op = tokens[i++];
+      if (i < tokens.length && tokens[i].type === TokenType.FretNumber) {
+        const target = tokens[i++];
+        chain.push({
+          type: op.type as ArticulationStep["type"],
+          targetFret: parseInt(target.value, 10),
+          localColumn: target.column - measureStartCol
+        });
+      } else {
+        break;
+      }
+    }
+    setIndex(i);
   }
 
   private peek(): Token {
