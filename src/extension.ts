@@ -1,73 +1,123 @@
 import * as vscode from 'vscode';
 import { getWebviewContent } from './renderer/webview';
-// import { getWebviewContent } from './webview/main';
 
-let sidePanel: vscode.WebviewPanel | undefined;
-let webviewReady = false;
-
-export function activate(context: vscode.ExtensionContext) {
-  console.log("AsciiTab extension activated");
-
-  let extensionUri = context.extensionUri;
-
-  context.subscriptions.push(vscode.commands.registerCommand(
-    'asciitab.openAudioPanel',
-    () => { createOrShowPanel("current", extensionUri); }
-  ));
-
-  context.subscriptions.push(vscode.commands.registerCommand(
-    'asciitab.openAudioPanelToSide',
-    () => { createOrShowPanel("side", extensionUri); }
-  ));
-
+interface PanelState {
+  trackedDoc: vscode.TextDocument | undefined;
+  ready: boolean;
 }
 
-function createOrShowPanel(location: "side" | "current", extensionUri: vscode.Uri): vscode.WebviewPanel {
+let sidePanel: vscode.WebviewPanel | undefined;
+const panelStates = new WeakMap<vscode.WebviewPanel, PanelState>();
 
+export function activate(context: vscode.ExtensionContext) {
+  console.log('AsciiTab extension activated');
+
+  const extensionUri = context.extensionUri;
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('asciitab.openAudioPanel', () => {
+      createOrShowPanel('current', context, extensionUri);
+    }),
+    vscode.commands.registerCommand('asciitab.openAudioPanelToSide', () => {
+      createOrShowPanel('side', context, extensionUri);
+    })
+  );
+}
+
+function createOrShowPanel(
+  location: 'side' | 'current',
+  context: vscode.ExtensionContext,
+  extensionUri: vscode.Uri
+): vscode.WebviewPanel {
   console.log(`location ${location}`);
-  const column =
-    location === "side" ? vscode.ViewColumn.Beside : vscode.window.activeTextEditor?.viewColumn || vscode.ViewColumn.One;
 
-  if (location === "current") {
-    // Always create a new panel in the current editor
-    // TODO this line seems duplicated
-    return createWebviewPanel('AsciiTab Audio', column, extensionUri);
+  // Capture before creating/revealing the webview steals focus
+  const activeDoc = vscode.window.activeTextEditor?.document;
+  const column =
+    location === 'side'
+      ? vscode.ViewColumn.Beside
+      : vscode.window.activeTextEditor?.viewColumn || vscode.ViewColumn.One;
+
+  if (location === 'current') {
+    return createWebviewPanel('AsciiTab Audio', column, context, extensionUri, activeDoc);
   }
 
-  // Side panel: reuse if exists
   if (sidePanel) {
+    const state = panelStates.get(sidePanel);
+    if (state && activeDoc) {
+      state.trackedDoc = activeDoc;
+    }
     sidePanel.reveal(column);
+    if (state?.ready && state.trackedDoc) {
+      postTab(sidePanel, state.trackedDoc);
+    }
     return sidePanel;
   }
 
-  sidePanel = createWebviewPanel('AsciiTab Audio', column, extensionUri);
+  sidePanel = createWebviewPanel('AsciiTab Audio', column, context, extensionUri, activeDoc);
   return sidePanel;
+}
+
+function postTab(panel: vscode.WebviewPanel, doc: vscode.TextDocument) {
+  panel.webview.postMessage({
+    type: 'updateTab',
+    text: doc.getText()
+  });
 }
 
 function createWebviewPanel(
   title: string,
   column: vscode.ViewColumn,
-  extensionUri: vscode.Uri
+  context: vscode.ExtensionContext,
+  extensionUri: vscode.Uri,
+  initialDoc: vscode.TextDocument | undefined
 ): vscode.WebviewPanel {
   const panel = vscode.window.createWebviewPanel(
     'asciitabAudio',
     title,
     column,
-    { enableScripts: true, retainContextWhenHidden: true }
+    {
+      enableScripts: true,
+      retainContextWhenHidden: true,
+      localResourceRoots: [vscode.Uri.joinPath(extensionUri, 'dist')]
+    }
   );
+
+  const state: PanelState = {
+    trackedDoc: initialDoc,
+    ready: false
+  };
+  panelStates.set(panel, state);
 
   panel.webview.html = getWebviewContent(panel.webview, extensionUri);
 
-  panel.webview.onDidReceiveMessage(msg => {
-    if (msg.type === 'ready') { webviewReady = true;}
+  const messageSub = panel.webview.onDidReceiveMessage((msg) => {
+    if (msg?.type === 'ready') {
+      state.ready = true;
+      if (state.trackedDoc) {
+        postTab(panel, state.trackedDoc);
+      }
+    }
+  });
+
+  const saveSub = vscode.workspace.onDidSaveTextDocument((doc) => {
+    if (state.trackedDoc && doc.uri.toString() === state.trackedDoc.uri.toString()) {
+      state.trackedDoc = doc;
+      postTab(panel, doc);
+    }
   });
 
   panel.onDidDispose(() => {
-    if (sidePanel === panel) { sidePanel = undefined; }
-    webviewReady = false;
+    messageSub.dispose();
+    saveSub.dispose();
+    panelStates.delete(panel);
+    if (sidePanel === panel) {
+      sidePanel = undefined;
+    }
   });
 
+  context.subscriptions.push(messageSub, saveSub);
   return panel;
 }
 
-export function deactivate() { }
+export function deactivate() {}

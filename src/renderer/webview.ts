@@ -128,16 +128,6 @@ export function getWebviewContent(
           stroke-width: 1.2;
           fill: none;
         }
-        textarea {
-          width: 100%;
-          height: 180px;
-          background: var(--vscode-input-background);
-          color: var(--vscode-input-foreground);
-          border: 1px solid var(--vscode-input-border);
-          font-family: var(--vscode-editor-font-family, monospace);
-          padding: 8px;
-          box-sizing: border-box;
-        }
       </style>
     </head>
 
@@ -148,26 +138,6 @@ export function getWebviewContent(
 
       <!-- Rendered SVG Tab -->
       <div id="svgContainer"></div>
-
-      <details>
-        <summary style="cursor:pointer; margin-bottom:8px;">Raw Tab Source</summary>
-        <textarea id="tabInput">
-title: Someone You Loved
-artist: Lewis Capaldi
-capo: 1
-tempo: 110
-time: 4/4
-
-[Intro]
-   C                  G                  Am                 F
-e|-0---0---0---0----|------------------|------------------|------------------|
-B|------------------|-0---0---0---0----|-1---1---1---1----|------------------|
-G|---0---0---0---0--|------------------|------------------|-2---2---2---0----|
-D|------------------|---0---0---0---0--|---2---2---2---2--|------------------|
-A|-3----------------|------------------|-0----------------|---3---3---3---3--|
-E|------------------|-3----------------|------------------|-1----------------|
-        </textarea>
-      </details>
 
       <script nonce="${nonce}" src="${scriptUri}"></script>
     </body>
